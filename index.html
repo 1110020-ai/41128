@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 迷你大逃殺訓練場</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a2e;
+            color: #e4e4e7;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        #info {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 10px;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            border: 2px solid #4ade80; /* 亮綠色準星 */
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 11;
+            pointer-events: none; /* 讓點擊事件穿透 */
+        }
+        #messageBox {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #3f3f6c;
+            padding: 30px;
+            border-radius: 12px;
+            z-index: 20;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.7);
+            border: 2px solid #6c63ff;
+            display: none;
+        }
+        .btn-primary {
+            background-color: #4ade80;
+            color: #1a1a2e;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-weight: 700;
+            transition: all 0.2s;
+            box-shadow: 0 4px 0 #28a745;
+        }
+        .btn-primary:hover {
+            background-color: #38c172;
+            box-shadow: 0 2px 0 #28a745;
+            transform: translateY(2px);
+        }
+        #adviceButton {
+            background-color: #6c63ff;
+            color: #e4e4e7;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            transition: background-color 0.2s;
+            box-shadow: 0 3px 0 #4f46e5;
+            cursor: pointer;
+            margin-top: 5px;
+        }
+        #adviceButton:hover {
+            background-color: #4f46e5;
+            box-shadow: 0 1px 0 #4f46e5;
+            transform: translateY(2px);
+        }
+        #adviceText {
+            margin-top: 10px;
+            padding: 10px;
+            background-color: rgba(0, 0, 0, 0.7);
+            border-radius: 8px;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+            text-align: left;
+            font-size: 0.9em;
+            display: none;
+        }
+    </style>
+    <!-- 載入 Three.js 核心函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 載入 PointerLockControls.js for FPS-like movement -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/PointerLockControls.js"></script>
+</head>
+<body>
+
+    <!-- 頂部資訊欄 -->
+    <div id="info" class="text-sm">
+        <p class="mb-1">模式: 3D 迷你大逃殺訓練 | **按 Esc 鍵退出視角鎖定**</p>
+        <p>操作: **W/A/S/D** 移動 | **滑鼠** 轉向 | **左鍵** 射擊</p>
+        <p>
+            生命值: <span id="playerHealthDisplay" class="text-green-400">100</span> | 
+            擊殺數: <span id="killCountDisplay" class="text-red-400">0</span> | 
+            剩餘敵人: <span id="enemyCountDisplay" class="text-yellow-400">0</span>
+        </p>
+        <p>安全區半徑: <span id="zoneRadiusDisplay" class="text-yellow-400">500</span> | 狀態: <span id="gameStateDisplay" class="text-green-400">等待開始</span></p>
+        <button id="adviceButton" class="text-base">✨ 獲取戰術建議</button>
+        <div id="adviceText" class="text-yellow-300"></div>
+    </div>
+
+    <!-- 準星 -->
+    <div id="crosshair"></div>
+
+    <!-- 訊息框 -->
+    <div id="messageBox">
+        <h2 id="messageTitle" class="text-3xl font-extrabold mb-4 text-[#4ade80]">歡迎來到訓練場！</h2>
+        <p id="messageText" class="text-lg mb-6 text-gray-300">
+            **重要:** 您必須點擊「開始遊戲」來**鎖定視角**才能移動。
+            <br>
+            使用 **WASD** 鍵用來**移動**，滑鼠左鍵射擊。
+            <br>
+            要退出，請按鍵盤上的 Esc 鍵。
+        </p>
+        <button id="startButton" class="btn-primary">開始遊戲</button>
+    </div>
+
+    <script type="text/javascript">
+        // Firebase Auth Constants (MANDATORY)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // Gemini API Constants
+        const apiKey = "";
+        const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        let camera, scene, renderer, controls;
+        let ambientLight, directionalLight;
+
+        // 遊戲狀態變數
+        let isGameStarted = false;
+        let clock = new THREE.Clock();
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+        let velocity = new THREE.Vector3();
+        let direction = new THREE.Vector3();
+        const playerHeight = 1.7; // 玩家高度
+        const speed = 100;
+        
+        // 玩家和敵人狀態
+        let playerHealth = 100;
+        const maxHealth = 100;
+        let enemies = [];
+        const botCount = 15; // *** 增加敵人數量到 15 個 ***
+        const enemySpeed = 20;
+        let killCount = 0;
+
+        // 毒圈 (Zone) 變數
+        let zoneMesh;
+        let currentZoneRadius = 500;
+        const initialZoneRadius = 500;
+        const finalZoneRadius = 50;
+        const zoneShrinkTime = 60; // 縮圈總時間 (秒)
+        let zoneTimer = 0;
+        let isZoneShrinking = false;
+
+        // UI 元素
+        const messageBox = document.getElementById('messageBox');
+        const startButton = document.getElementById('startButton');
+        const zoneRadiusDisplay = document.getElementById('zoneRadiusDisplay');
+        const gameStateDisplay = document.getElementById('gameStateDisplay');
+        const adviceButton = document.getElementById('adviceButton');
+        const adviceTextDiv = document.getElementById('adviceText');
+        const playerHealthDisplay = document.getElementById('playerHealthDisplay');
+        const killCountDisplay = document.getElementById('killCountDisplay');
+        const enemyCountDisplay = document.getElementById('enemyCountDisplay');
+
+        // 射擊相關
+        const raycaster = new THREE.Raycaster();
+
+        window.onload = function () {
+            // 首次載入時顯示開始訊息
+            messageBox.style.display = 'block';
+
+            startButton.addEventListener('click', () => {
+                controls.lock();
+                messageBox.style.display = 'none';
+                if (!isGameStarted) {
+                    startGame();
+                }
+            });
+
+            adviceButton.addEventListener('click', getTacticalAdvice);
+
+            init();
+            animate();
+        };
+
+        function init() {
+            // --- 場景設置 ---
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x334155);
+            scene.fog = new THREE.Fog(0x334155, 0, 750);
+
+            // --- 相機設置 ---
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 1000);
+            camera.position.y = playerHeight;
+
+            // --- 渲染器設置 ---
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true; // 啟用陰影
+            document.body.appendChild(renderer.domElement);
+
+            // --- 光源設置 ---
+            ambientLight = new THREE.AmbientLight(0x666666);
+            scene.add(ambientLight);
+
+            directionalLight = new THREE.DirectionalLight(0xeeeeee, 1);
+            directionalLight.position.set(500, 1000, 500);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            directionalLight.shadow.camera.near = 1;
+            directionalLight.shadow.camera.far = 1500;
+            directionalLight.shadow.camera.left = -1000;
+            directionalLight.shadow.camera.right = 1000;
+            directionalLight.shadow.camera.top = 1000;
+            directionalLight.shadow.camera.bottom = -1000;
+            scene.add(directionalLight);
+
+            // --- 地面 ---
+            const groundGeometry = new THREE.PlaneGeometry(1000, 1000, 1, 1);
+            const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x475569 }); // 藍灰色
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // --- 障礙物/掩體 (模擬建築) ---
+            createObstacles();
+
+            // --- 控制器設置 (FPS) ---
+            controls = new THREE.PointerLockControls(camera, document.body);
+            scene.add(controls.getObject());
+
+            // 處理滑鼠鎖定事件
+            controls.addEventListener('lock', function () {
+                // 滑鼠鎖定時可以玩
+                document.getElementById('info').style.backgroundColor = 'rgba(0, 0, 0, 0.2)';
+            });
+            controls.addEventListener('unlock', function () {
+                // 滑鼠解鎖時顯示菜單
+                messageBox.style.display = 'block';
+                document.getElementById('info').style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+            });
+
+            // --- 毒圈 (Zone) 視覺化 ---
+            createZone();
+
+            // --- 事件監聽 ---
+            window.addEventListener('resize', onWindowResize);
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            document.addEventListener('click', onFire); // 滑鼠點擊射擊
+        }
+
+        function createObstacles() {
+            const boxGeometry = new THREE.BoxGeometry(50, 50, 50);
+            const boxMaterial = new THREE.MeshLambertMaterial({ color: 0x64748b });
+
+            // 隨機放置一些方塊當作掩體
+            for (let i = 0; i < 10; i++) {
+                const box = new THREE.Mesh(boxGeometry, boxMaterial);
+                box.position.x = Math.random() * 800 - 400;
+                box.position.y = 25; // 放在地面上
+                box.position.z = Math.random() * 800 - 400;
+                box.castShadow = true;
+                scene.add(box);
+            }
+        }
+
+        function createZone() {
+            const zoneGeometry = new THREE.CylinderGeometry(initialZoneRadius, initialZoneRadius, 100, 64, 1, true); // 圓環
+            const zoneMaterial = new THREE.MeshBasicMaterial({ color: 0xff3864, wireframe: true, transparent: true, opacity: 0.5 });
+            zoneMesh = new THREE.Mesh(zoneGeometry, zoneMaterial);
+            
+            // 讓圓環的邊緣在地平面上
+            zoneMesh.position.y = 50; 
+            scene.add(zoneMesh);
+        }
+
+        function createEnemy(position) {
+            const enemyGeometry = new THREE.BoxGeometry(10, 25, 10); // 模擬人形的立體方塊
+            const enemyMaterial = new THREE.MeshLambertMaterial({ color: 0xef4444 }); // 紅色 Bot
+            const enemy = new THREE.Mesh(enemyGeometry, enemyMaterial);
+            
+            enemy.position.copy(position);
+            enemy.position.y = 12.5; 
+            enemy.castShadow = true;
+            
+            // 自定義屬性用於 AI 和擊中判定
+            enemy.userData.isEnemy = true;
+            enemy.userData.moveDirection = new THREE.Vector3(Math.random() * 2 - 1, 0, Math.random() * 2 - 1).normalize();
+            enemy.userData.changeDirectionTime = 0;
+
+            scene.add(enemy);
+            enemies.push(enemy);
+        }
+
+        function spawnEnemies() {
+            // 清理舊敵人
+            enemies.forEach(e => scene.remove(e));
+            enemies = [];
+
+            // 重新生成新的 Bot (15 個)
+            for (let i = 0; i < botCount; i++) {
+                let x, z;
+                // 確保 Bot 散落在地圖上
+                do {
+                    x = Math.random() * 800 - 400;
+                    z = Math.random() * 800 - 400;
+                } while (x * x + z * z < 100 * 100); // 避免 Bot 刷在中央起始點
+
+                createEnemy(new THREE.Vector3(x, 0, z));
+            }
+            enemyCountDisplay.textContent = enemies.length;
+        }
+
+        function startGame() {
+            isGameStarted = true;
+            isZoneShrinking = true;
+            clock.start();
+            
+            // 重置遊戲狀態
+            playerHealth = maxHealth;
+            killCount = 0;
+            playerHealthDisplay.textContent = playerHealth;
+            killCountDisplay.textContent = killCount;
+            
+            // 重新生成敵人
+            spawnEnemies(); 
+
+            gameStateDisplay.textContent = '進行中';
+            gameStateDisplay.className = 'text-green-400';
+            zoneTimer = 0;
+            adviceTextDiv.style.display = 'none'; // 遊戲開始時隱藏建議
+        }
+
+        function endGame(message) {
+            isGameStarted = false;
+            controls.unlock();
+            messageBox.style.display = 'block';
+            document.getElementById('messageTitle').textContent = "遊戲結束";
+            document.getElementById('messageText').innerHTML = `${message}<br>總擊殺數: ${killCount}<br>按 **Esc** 鍵重新開始 (在菜單出現後點擊「開始遊戲」)`;
+            
+            // 清理敵人
+            enemies.forEach(e => scene.remove(e));
+            enemies = [];
+            
+            // 重置 HUD
+            enemyCountDisplay.textContent = 0;
+            gameStateDisplay.textContent = '已結束';
+            gameStateDisplay.className = 'text-gray-400';
+            currentZoneRadius = initialZoneRadius; // 重設毒圈大小
+            zoneMesh.scale.setScalar(1);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function onKeyDown(event) {
+            if (!controls.isLocked) {
+                console.log("Controls are not locked. Click '開始遊戲' to move.");
+                return;
+            }
+            switch (event.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyD': moveRight = true; break;
+            }
+        }
+
+        function onKeyUp(event) {
+            if (!controls.isLocked) return;
+            switch (event.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyD': moveRight = false; break;
+            }
+        }
+
+        function createShootEffect(startPosition, endPosition) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = new Float32Array([
+                startPosition.x, startPosition.y, startPosition.z,
+                endPosition.x, endPosition.y, endPosition.z
+            ]);
+            geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+            
+            // 使用黃色來模擬子彈火光或雷射
+            const material = new THREE.LineBasicMaterial({ color: 0xffcc00, linewidth: 2 });
+            const line = new THREE.Line(geometry, material);
+            return line;
+        }
+
+        function onFire() {
+            if (!controls.isLocked || !isGameStarted) return;
+            
+            // 1. 設置 Raycaster 從相機中心射出
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+            // 2. 獲取射擊目標 (敵人)
+            const shootableObjects = enemies;
+            const intersects = raycaster.intersectObjects(shootableObjects);
+            let endPosition;
+
+            if (intersects.length > 0) {
+                const hitObject = intersects[0].object;
+                endPosition = intersects[0].point;
+
+                if (hitObject.userData.isEnemy) {
+                    // 擊中敵人！
+                    enemies = enemies.filter(enemy => enemy.uuid !== hitObject.uuid);
+                    scene.remove(hitObject);
+                    killCount++;
+                    killCountDisplay.textContent = killCount;
+                    enemyCountDisplay.textContent = enemies.length;
+                    
+                    if (enemies.length === 0) {
+                        endGame("勝利！你成功清除了所有目標！");
+                    }
+                }
+            } else {
+                // 射失 - 射到遠處
+                endPosition = raycaster.ray.direction.clone().multiplyScalar(1000).add(raycaster.ray.origin);
+            }
+            
+            // 3. 視覺化射擊效果
+            const shootEffect = createShootEffect(raycaster.ray.origin, endPosition);
+            scene.add(shootEffect);
+            setTimeout(() => { scene.remove(shootEffect); }, 100);
+        }
+
+        function updatePlayerMovement(delta) {
+            if (!controls.isLocked) return;
+
+            // 摩擦力模擬
+            velocity.x -= velocity.x * 10.0 * delta;
+            velocity.z -= velocity.z * 10.0 * delta;
+            
+            direction.z = Number(moveForward) - Number(moveBackward);
+            direction.x = Number(moveRight) - Number(moveLeft);
+            direction.normalize(); 
+
+            if (moveForward || moveBackward) velocity.z -= direction.z * speed * delta;
+            if (moveLeft || moveRight) velocity.x -= direction.x * speed * delta;
+
+            // 應用移動
+            controls.moveRight(-velocity.x * delta);
+            controls.moveForward(-velocity.z * delta);
+            
+            // 限制玩家在地面上 
+            controls.getObject().position.y = playerHeight;
+        }
+
+        function updateEnemyMovement(delta) {
+            enemies.forEach(enemy => {
+                // 基本 AI: 每 3 秒隨機改變方向
+                enemy.userData.changeDirectionTime += delta;
+
+                if (enemy.userData.changeDirectionTime > 3) { 
+                    enemy.userData.moveDirection.set(Math.random() * 2 - 1, 0, Math.random() * 2 - 1).normalize();
+                    enemy.userData.changeDirectionTime = 0;
+                }
+
+                // 計算移動步驟
+                const moveStep = enemy.userData.moveDirection.clone().multiplyScalar(enemySpeed * delta);
+                enemy.position.add(moveStep);
+
+                // 限制 Bot 在地圖邊界內
+                const boundary = 490;
+                if (enemy.position.x > boundary || enemy.position.x < -boundary) {
+                    enemy.position.x = Math.max(-boundary, Math.min(boundary, enemy.position.x));
+                    enemy.userData.moveDirection.x *= -1; // 碰到邊界反彈
+                    enemy.userData.changeDirectionTime = 0;
+                }
+                if (enemy.position.z > boundary || enemy.position.z < -boundary) {
+                    enemy.position.z = Math.max(-boundary, Math.min(boundary, enemy.position.z));
+                    enemy.userData.moveDirection.z *= -1; // 碰到邊界反彈
+                    enemy.userData.changeDirectionTime = 0;
+                }
+            });
+        }
+        
+        function updateZone(delta) {
+            if (!isZoneShrinking) return;
+
+            zoneTimer += delta;
+
+            if (zoneTimer >= zoneShrinkTime) {
+                // 縮圈結束
+                zoneTimer = zoneShrinkTime;
+                isZoneShrinking = false;
+                gameStateDisplay.textContent = '最終階段！';
+                gameStateDisplay.className = 'text-red-500';
+            }
+
+            // 線性插值計算當前半徑
+            const progress = zoneTimer / zoneShrinkTime;
+            currentZoneRadius = initialZoneRadius - (initialZoneRadius - finalZoneRadius) * progress;
+
+            // 更新毒圈網格的大小
+            zoneMesh.scale.setScalar(currentZoneRadius / initialZoneRadius);
+            zoneRadiusDisplay.textContent = Math.round(currentZoneRadius);
+            
+            // 檢查玩家是否在毒圈外
+            const distanceToCenter = camera.position.distanceTo(zoneMesh.position);
+            if (distanceToCenter > currentZoneRadius) {
+                // 模擬扣血 (5 HP/秒)
+                const damageRatePerSecond = 5; 
+                playerHealth -= damageRatePerSecond * delta;
+                
+                playerHealthDisplay.textContent = Math.max(0, Math.round(playerHealth));
+                playerHealthDisplay.className = 'text-red-400 font-bold';
+                
+                gameStateDisplay.textContent = `在毒圈外! 傷害中...`;
+                gameStateDisplay.className = 'text-red-500 font-bold';
+                
+                if (playerHealth <= 0) {
+                    endGame("淘汰！你死於毒圈。");
+                }
+            } else {
+                playerHealthDisplay.textContent = Math.round(playerHealth);
+                playerHealthDisplay.className = 'text-green-400';
+
+                if (isGameStarted && isZoneShrinking) {
+                    gameStateDisplay.textContent = '進行中';
+                    gameStateDisplay.className = 'text-green-400';
+                } else if (isGameStarted) {
+                    gameStateDisplay.textContent = '最終階段！';
+                    gameStateDisplay.className = 'text-red-500';
+                }
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            
+            if (isGameStarted) {
+                updatePlayerMovement(delta);
+                updateEnemyMovement(delta); // 更新敵人移動
+                updateZone(delta);
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // --- Gemini API 戰術建議功能 ---
+
+        async function getTacticalAdvice() {
+            adviceButton.disabled = true;
+            adviceButton.textContent = '教練思考中...';
+            adviceTextDiv.style.display = 'block';
+            adviceTextDiv.innerHTML = '<span class="text-gray-400">正在連接戰術中心...</span>';
+
+            const userPrompt = `
+                我正在玩一個類似於絕地求生的大逃殺遊戲，現在安全區半徑為 ${Math.round(currentZoneRadius)}，剩餘敵人數量為 ${enemies.length}。
+                請你扮演一位經驗豐富的 FPS 戰術教練，針對當前的縮圈狀態和剩餘敵人數量，提供一條簡潔、實用、且有用的**生存或進攻建議**。
+                請直接輸出建議內容，不要包含任何開頭語（例如：教練說、我的建議是）。建議內容請使用繁體中文。
+            `;
+
+            const systemPrompt = "你是一位頂尖的FPS遊戲戰術教練，專門提供大逃殺遊戲的生存和進攻策略。你的回答必須精確且實用，基於最新的遊戲戰術知識。";
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            try {
+                const response = await fetchWithExponentialBackoff(GEMINI_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+
+                let advice = "獲取建議失敗。請檢查網絡或稍後再試。";
+                let sourcesHtml = "";
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    advice = candidate.content.parts[0].text;
+                    
+                    // 提取來源資訊
+                    let sources = [];
+                    const groundingMetadata = candidate.groundingMetadata;
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri && source.title);
+                    }
+
+                    if (sources.length > 0) {
+                        sourcesHtml = `<div class="mt-2 text-xs text-gray-500 border-t border-gray-700 pt-1">
+                            **來源參考:** ${sources.map(s => `<a href="${s.uri}" target="_blank" class="underline text-blue-300 hover:text-blue-500">${s.title}</a>`).join(' | ')}
+                        </div>`;
+                    }
+                }
+
+                adviceTextDiv.innerHTML = `<span class="text-yellow-300">教練戰術：</span> ${advice} ${sourcesHtml}`;
+
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                adviceTextDiv.innerHTML = '<span class="text-red-400">連線錯誤，無法獲取戰術建議。</span>';
+            } finally {
+                adviceButton.disabled = false;
+                adviceButton.textContent = '✨ 獲取戰術建議';
+            }
+        }
+
+        // 帶有指數退避的 fetch 函數
+        async function fetchWithExponentialBackoff(url, options, maxRetries = 5, delay = 1000) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status !== 429) { // 429 Too Many Requests
+                        return response;
+                    }
+                    // Handle rate limiting (429) - exponential backoff
+                } catch (error) {
+                    // Handle network errors
+                }
+                await new Promise(resolve => setTimeout(resolve, delay * (2 ** i)));
+            }
+            throw new Error('Fetch failed after maximum retries.');
+        }
+
+    </script>
+</body>
+</html>
